@@ -1,4 +1,4 @@
-import { ContextProvider } from './types';
+import type { ContextProvider } from './types.js';
 export declare class SimpleContextProvider implements ContextProvider {
     private readonly context;
     constructor(context: Record<string, unknown>);

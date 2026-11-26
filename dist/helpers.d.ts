@@ -1,6 +1,8 @@
 export declare function escapeSqlString(value: string): string;
 export declare function escapeHtml(text: string): string;
+export declare function textOrEmpty(value: unknown): string;
 export declare function formatSqlSequence(array: readonly unknown[], escape: (text: string) => string): string;
+export declare function dateShorthands(date: Date | undefined): Record<'yyyymmdd' | 'yyyy' | 'mm' | 'dd', string>;
 export interface Helpers {
     replace: (text: string, search: string, replacement: string) => string;
     regexReplace: (text: string, pattern: string, replacement: string, flags?: string) => string;
@@ -60,5 +62,9 @@ export interface Helpers {
     pathParent: (path: string) => string;
 }
 export declare function createHelpers(): Helpers;
-export declare function mergeHelpers(customHelpers?: Record<string, unknown>): Helpers;
+type MergedHelpers<T> = Readonly<Omit<Helpers, keyof T> & T>;
+export declare function mergeHelpers(customHelpers?: undefined): Readonly<Helpers>;
+export declare function mergeHelpers<T extends Record<string, unknown>>(customHelpers: T): MergedHelpers<T>;
+export declare function mergeHelpers<T extends Record<string, unknown>>(customHelpers: T | undefined): MergedHelpers<T> | Readonly<Helpers>;
+export {};
 //# sourceMappingURL=helpers.d.ts.map

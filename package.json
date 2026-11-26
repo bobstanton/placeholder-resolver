@@ -2,8 +2,24 @@
   "name": "placeholder-resolver",
   "version": "1.0.0",
   "description": "A placeholder/variable resolver for Obsidian plugins with JavaScript expression support and helper functions",
+  "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "typesVersions": {
+    "*": {
+      "core": ["dist/core.d.ts"],
+      "obsidian": ["dist/obsidian.d.ts"],
+      "sql": ["dist/sql.d.ts"]
+    }
+  },
+  "exports": {
+    ".": "./dist/index.js",
+    "./core": "./dist/core.js",
+    "./obsidian": "./dist/obsidian.js",
+    "./sql": "./dist/sql.js",
+    "./dist/*": "./dist/*",
+    "./package.json": "./package.json"
+  },
   "scripts": {
     "build": "tsc",
     "watch": "tsc --watch",
@@ -20,7 +36,7 @@
     "@typescript-eslint/parser": "^8.33.0",
     "eslint": "^9.28.0",
     "obsidian": "^1.4.0",
-    "typescript": "^5.0.0"
+    "typescript": "6.0.3"
   },
   "peerDependencies": {
     "obsidian": ">=1.0.0"

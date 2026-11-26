@@ -1,24 +1,29 @@
-import { ContextProvider, ResolverOptions, ResolveResult } from './types';
+import { type ContextProvider, type ResolverOptions, type ResolveResult, type TemplateRenderer } from './types.js';
+type SyntaxOptions = Pick<ResolverOptions, 'prefix' | 'helpersName' | 'bindings'>;
+export declare function hasPlaceholders(input: string, options?: SyntaxOptions): boolean;
+export declare function referencedProperties(input: string, root: string, options?: SyntaxOptions): ReadonlySet<string> | null;
 export declare class PlaceholderResolver {
     private readonly contextProvider;
-    private readonly prefix;
+    private readonly strict;
     private readonly escapeValue;
     private readonly formatArray;
-    private readonly helpersName;
-    private readonly hasPlaceholderRegex;
-    private readonly usesThis;
-    private readonly paramNames;
-    private readonly helperArgs;
-    private readonly compileKeyPrefix;
+    private readonly formatDate;
+    private readonly bindingValues;
+    private readonly helpers;
+    private readonly cache;
     constructor(contextProvider: ContextProvider, options?: ResolverOptions);
-    resolve(input: string): Promise<string>;
-    resolveWithDetails(input: string): Promise<ResolveResult>;
+    resolve(input: string, render?: TemplateRenderer): Promise<string>;
+    resolveWithDetails(input: string, render?: TemplateRenderer): Promise<ResolveResult>;
+    resolveSyncWithDetails(input: string, render?: TemplateRenderer): ResolveResult;
+    private beginDetails;
+    private finishDetails;
+    private rejectUnterminated;
     hasPlaceholders(input: string): boolean;
-    private findExpressions;
     private evaluateMatches;
     private loadContext;
+    private loadLazyContext;
     private evaluate;
-    private compile;
     private formatValue;
 }
+export {};
 //# sourceMappingURL=PlaceholderResolver.d.ts.map

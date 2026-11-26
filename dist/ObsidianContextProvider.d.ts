@@ -1,5 +1,5 @@
 import { type CachedMetadata } from 'obsidian';
-import type { ContextProvider } from './types';
+import type { ContextProvider } from './types.js';
 export interface ObsidianContextFile {
     readonly path: string;
     readonly basename: string;
@@ -31,9 +31,11 @@ export declare class ObsidianContextProvider implements ContextProvider {
     private cache;
     private loaded;
     constructor(app: ObsidianContextApp, fileSource: FileSource);
+    static readonly builtInProperties: readonly string[];
+    private static readonly otherBuiltIns;
+    getEagerPropertiesFor(names: readonly string[]): Record<string, unknown>;
     getEagerProperties(): Record<string, unknown>;
     getLazyProperties(): Record<string, () => Promise<string> | string>;
-    private getBuiltInProperty;
     private getOutgoingLinks;
     private getFrontmatterTags;
     private getBodyTags;

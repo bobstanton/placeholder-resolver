@@ -11,8 +11,20 @@ export function escapeHtml(text: string): string {
     .replace(/'/g, '&#039;');
 }
 
-function textOrEmpty(value: unknown): string {
-  return value == null ? '' : String(value);
+export function textOrEmpty(value: unknown): string {
+  switch (typeof value) {
+    case 'string': return value;
+    case 'boolean':
+    case 'number':
+    case 'bigint':
+    case 'symbol': return String(value);
+    case 'object':
+      if (value === null) return '';
+      if (value instanceof Date) return value.toJSON() ?? '';
+      return JSON.stringify(value) ?? '';
+    case 'function': return value.toString();
+    default: return '';
+  }
 }
 
 function normalizeTag(value: unknown): string {
@@ -25,6 +37,7 @@ function encodeMarkdownLinkUrl(url: string): string {
 
 function lastPathSegment(path: string): string {
   const lastSlash = path.lastIndexOf('/');
+
   return lastSlash === -1 ? path : path.substring(lastSlash + 1);
 }
 
@@ -33,6 +46,7 @@ function pathParts(path: unknown): { filename: string; basename: string; extensi
   const filename = lastPathSegment(str);
   const lastSlash = str.lastIndexOf('/');
   const lastDot = filename.lastIndexOf('.');
+
   return {
     filename,
     basename: lastDot === -1 ? filename : filename.substring(0, lastDot),
@@ -45,25 +59,69 @@ function sqlSequenceValue(value: unknown, escape: (text: string) => string): str
   if (value === null || value === undefined) return 'NULL';
   if (typeof value === 'number') return String(value);
   if (typeof value === 'boolean') return value ? '1' : '0';
-  return "'" + escape(String(value)) + "'";
+
+  return "'" + escape(textOrEmpty(value)) + "'";
 }
 
 const DATE_TOKEN_REGEX = /YYYY|YY|MM|M|DD|D|HH|H|mm|m|ss|s/g;
 
 export function formatSqlSequence(array: readonly unknown[], escape: (text: string) => string): string {
   if (array.length === 0) return 'NULL';
+
   return array.map(value => sqlSequenceValue(value, escape)).join(', ');
 }
 
 function toFiniteNumber(value: unknown): number {
   const num = Number(value);
+
   return Number.isFinite(num) ? num : 0;
+}
+
+function extreme(array: readonly unknown[], pick: (a: number, b: number) => number): number {
+  if (array.length === 0) return 0;
+
+  let result = toFiniteNumber(array[0]);
+
+  for (let i = 1; i < array.length; i++) {
+    result = pick(result, toFiniteNumber(array[i]));
+  }
+
+  return result;
+}
+
+const BYTE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+
+let numericCollator: Intl.Collator | undefined;
+
+const numberFormats = new Map<number, Intl.NumberFormat>();
+
+function numberFormat(decimals: number): Intl.NumberFormat {
+  let format = numberFormats.get(decimals);
+
+  if (!format) {
+    format = new Intl.NumberFormat(undefined, {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    });
+    numberFormats.set(decimals, format);
+  }
+
+  return format;
 }
 
 function requireRecord(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
     ? value as Record<string, unknown>
     : {};
+}
+
+export function dateShorthands(date: Date | undefined): Record<'yyyymmdd' | 'yyyy' | 'mm' | 'dd', string> {
+  if (!date || isNaN(date.getTime())) return { yyyymmdd: '', yyyy: '', mm: '', dd: '' };
+  const yyyy = date.getFullYear().toString();
+  const mm = (date.getMonth() + 1).toString().padStart(2, '0');
+  const dd = date.getDate().toString().padStart(2, '0');
+
+  return { yyyymmdd: yyyy + mm + dd, yyyy, mm, dd };
 }
 
 export interface Helpers {
@@ -142,6 +200,7 @@ export function createHelpers(): Helpers {
 
     regexReplace: (text, pattern, replacement, flags = 'g') => {
       const str = textOrEmpty(text);
+
       return str.replace(new RegExp(pattern, flags), replacement);
     },
 
@@ -158,6 +217,7 @@ export function createHelpers(): Helpers {
 
     capitalize: (text) => {
       const str = textOrEmpty(text);
+
       return str.charAt(0).toUpperCase() + str.slice(1);
     },
 
@@ -165,12 +225,14 @@ export function createHelpers(): Helpers {
 
     padStart: (text, length, char = ' ') => {
       if (text == null) return char.repeat(length);
-      return String(text).padStart(length, char);
+
+      return textOrEmpty(text).padStart(length, char);
     },
 
     padEnd: (text, length, char = ' ') => {
       if (text == null) return char.repeat(length);
-      return String(text).padEnd(length, char);
+
+      return textOrEmpty(text).padEnd(length, char);
     },
 
     slugify: (text) => {
@@ -183,35 +245,40 @@ export function createHelpers(): Helpers {
     },
 
     split: (text, delimiter) => {
-      return text == null ? [] : String(text).split(delimiter);
+      return text == null ? [] : textOrEmpty(text).split(delimiter);
     },
 
     before: (text, delimiter) => {
       const str = textOrEmpty(text);
       const idx = str.indexOf(delimiter);
+
       return idx === -1 ? str : str.substring(0, idx).trim();
     },
 
     after: (text, delimiter) => {
       const str = textOrEmpty(text);
       const idx = str.indexOf(delimiter);
+
       return idx === -1 ? '' : str.substring(idx + delimiter.length).trim();
     },
 
     beforeLast: (text, delimiter) => {
       const str = textOrEmpty(text);
       const idx = str.lastIndexOf(delimiter);
+
       return idx === -1 ? str : str.substring(0, idx).trim();
     },
 
     afterLast: (text, delimiter) => {
       const str = textOrEmpty(text);
       const idx = str.lastIndexOf(delimiter);
+
       return idx === -1 ? '' : str.substring(idx + delimiter.length).trim();
     },
 
     formatDate: (timestamp, format) => {
       const date = timestamp instanceof Date ? timestamp : new Date(timestamp);
+
       if (isNaN(date.getTime())) return '';
 
       if (!format) {
@@ -237,35 +304,36 @@ export function createHelpers(): Helpers {
     },
 
     round: (value, decimals = 2) => {
-      const str = String(value).trim();
+      const str = value == null ? String(value) : textOrEmpty(value).trim();
       const match = str.match(/^(-?\d*\.?\d+)(.*)$/);
+
       if (!match) return str;
       const num = parseFloat(match[1]);
+
       if (!Number.isFinite(num)) return str;
+
       return String(parseFloat(num.toFixed(decimals))) + match[2];
     },
 
     formatNumber: (num, decimals = 0) => {
-      return toFiniteNumber(num).toLocaleString(undefined, {
-        minimumFractionDigits: decimals,
-        maximumFractionDigits: decimals,
-      });
+      return numberFormat(decimals).format(toFiniteNumber(num));
     },
 
     formatBytes: (bytes, decimals = 2) => {
       const value = toFiniteNumber(bytes);
+
       if (value === 0) return '0 B';
 
-      const k = 1024;
-      const sizes = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
-      const i = Math.floor(Math.log(value) / Math.log(k));
+      const magnitude = Math.abs(value);
+      const i = Math.min(BYTE_UNITS.length - 1, Math.max(0, Math.floor(Math.log(magnitude) / Math.log(1024))));
 
-      return parseFloat((value / Math.pow(k, i)).toFixed(decimals)) + ' ' + sizes[i];
+      return parseFloat((value / Math.pow(1024, i)).toFixed(decimals)) + ' ' + BYTE_UNITS[i];
     },
 
     pluralize: (count, singular, plural) => {
       if (count == null) return singular;
       const p = plural || singular + 's';
+
       return count === 1 ? singular : p;
     },
 
@@ -275,7 +343,9 @@ export function createHelpers(): Helpers {
 
     truncate: (text, length = 200, suffix = '...') => {
       const str = textOrEmpty(text);
+
       if (str.length <= length) return str;
+
       return str.substring(0, length - suffix.length) + suffix;
     },
 
@@ -293,15 +363,16 @@ export function createHelpers(): Helpers {
 
     ifEmpty: (value, replacement) => {
       if (value == null || value === '') return replacement;
+
       return value;
     },
 
     join: (array, delimiter = ', ') => {
-      return array.join(delimiter);
+      return array.map(textOrEmpty).join(delimiter);
     },
 
     joinPresent: (array, delimiter = ', ') => {
-      return array.filter(value => value !== null && value !== undefined && value !== '').join(delimiter);
+      return array.filter(value => value !== null && value !== undefined && value !== '').map(textOrEmpty).join(delimiter);
     },
 
     first: (array) => {
@@ -317,24 +388,30 @@ export function createHelpers(): Helpers {
     },
 
     sortBy: (array, key, direction = 'asc') => {
+      const collator = numericCollator ??= new Intl.Collator(undefined, { numeric: true });
       const sorted = [...array].sort((a, b) => {
         const aVal = (a as Record<string, unknown>)[key as string];
         const bVal = (b as Record<string, unknown>)[key as string];
+
         if (aVal == null && bVal == null) return 0;
         if (aVal == null) return 1;
         if (bVal == null) return -1;
-        return String(aVal).localeCompare(String(bVal), undefined, { numeric: true });
+
+        return collator.compare(textOrEmpty(aVal), textOrEmpty(bVal));
       });
+
       return direction === 'desc' ? sorted.reverse() : sorted;
     },
 
     groupBy: (array, key) => {
-      return array.reduce((acc, item) => {
-        const groupKey = String((item as Record<string, unknown>)[key as string] ?? 'undefined');
-        if (!acc[groupKey]) acc[groupKey] = [];
-        acc[groupKey].push(item);
-        return acc;
-      }, {} as Record<string, typeof array[number][]>);
+      const groups = new Map<string, typeof array>();
+      for (const item of array) {
+        const groupKey = textOrEmpty((item as Record<string, unknown>)[key as string] ?? 'undefined');
+        const group = groups.get(groupKey);
+        if (group) group.push(item);
+        else groups.set(groupKey, [item]);
+      }
+      return Object.fromEntries(groups);
     },
 
     sum: (array) => {
@@ -343,18 +420,13 @@ export function createHelpers(): Helpers {
 
     avg: (array) => {
       if (array.length === 0) return 0;
+
       return array.reduce((acc, value) => acc + toFiniteNumber(value), 0) / array.length;
     },
 
-    min: (array) => {
-      if (array.length === 0) return 0;
-      return Math.min(...array.map(value => toFiniteNumber(value)));
-    },
+    min: (array) => extreme(array, Math.min),
 
-    max: (array) => {
-      if (array.length === 0) return 0;
-      return Math.max(...array.map(value => toFiniteNumber(value)));
-    },
+    max: (array) => extreme(array, Math.max),
 
     keys: (obj) => {
       return Object.keys(requireRecord(obj));
@@ -371,11 +443,13 @@ export function createHelpers(): Helpers {
     pick: (obj, ...keys) => {
       const source = requireRecord(obj);
       const result: Record<string, unknown> = {};
+
       for (const key of keys) {
         if (key in source) {
           result[key as string] = source[key as string];
         }
       }
+
       return result as Partial<typeof obj>;
     },
 
@@ -383,11 +457,13 @@ export function createHelpers(): Helpers {
       const source = requireRecord(obj);
       const keySet = new Set(keys as string[]);
       const result: Partial<typeof obj> = {};
+
       for (const [key, value] of Object.entries(source)) {
         if (!keySet.has(key)) {
           (result as Record<string, unknown>)[key] = value;
         }
       }
+
       return result;
     },
 
@@ -395,7 +471,7 @@ export function createHelpers(): Helpers {
       return JSON.stringify(value, null, pretty ? 2 : undefined);
     },
 
-    parseJson: (text) => {
+    parseJson: (text): unknown => {
       return JSON.parse(text);
     },
 
@@ -413,10 +489,12 @@ export function createHelpers(): Helpers {
 
     unquote: (value) => {
       const trimmed = textOrEmpty(value).trim();
+
       if ((trimmed.startsWith('"') && trimmed.endsWith('"')) ||
           (trimmed.startsWith("'") && trimmed.endsWith("'"))) {
         return trimmed.slice(1, -1);
       }
+
       return trimmed;
     },
 
@@ -427,13 +505,15 @@ export function createHelpers(): Helpers {
     hasTag: (tags, tag) => {
       if (!Array.isArray(tags)) return false;
       const expected = normalizeTag(tag);
+
       return tags.some(value => normalizeTag(value) === expected);
     },
 
     markdownLink: (label, url) => {
       if (label == null || url == null || url === '') return '';
-      const safeLabel = String(label).replace(/[[\]\n]/g, '');
-      const safeUrl = encodeMarkdownLinkUrl(String(url));
+      const safeLabel = textOrEmpty(label).replace(/[[\]\n]/g, '');
+      const safeUrl = encodeMarkdownLinkUrl(textOrEmpty(url));
+
       return `[${safeLabel}](${safeUrl})`;
     },
 
@@ -457,18 +537,27 @@ export function createHelpers(): Helpers {
 
 let defaultHelpers: Helpers | null = null;
 
-const mergedHelpersCache = new WeakMap<object, Helpers>();
+const mergedHelpersCache = new WeakMap<object, Readonly<object>>();
 
-export function mergeHelpers(customHelpers?: Record<string, unknown>): Helpers {
+type MergedHelpers<T> = Readonly<Omit<Helpers, keyof T> & T>;
+
+export function mergeHelpers(customHelpers?: undefined): Readonly<Helpers>;
+export function mergeHelpers<T extends Record<string, unknown>>(customHelpers: T): MergedHelpers<T>;
+export function mergeHelpers<T extends Record<string, unknown>>(customHelpers: T | undefined): MergedHelpers<T> | Readonly<Helpers>;
+export function mergeHelpers(customHelpers?: Record<string, unknown>): Readonly<object> {
   if (!defaultHelpers) {
     defaultHelpers = Object.freeze(createHelpers());
   }
+
   if (!customHelpers) return defaultHelpers;
 
   const cached = mergedHelpersCache.get(customHelpers);
+
   if (cached) return cached;
 
-  const merged = Object.freeze({ ...defaultHelpers, ...customHelpers }) as Helpers;
+  const merged = Object.freeze({ ...defaultHelpers, ...customHelpers });
+
   mergedHelpersCache.set(customHelpers, merged);
+
   return merged;
 }

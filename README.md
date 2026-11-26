@@ -10,6 +10,26 @@ Turn user provided templates like `Hello {this.name} from {this.city}!` into `He
 - Obsidian-specific context provider with file metadata and frontmatter
 - Configurable escaping (SQL, HTML, or custom)
 
+## Package entry points
+
+Import the resolver, context types and helpers from `placeholder-resolver/core`. The `placeholder-resolver/obsidian` entry provides note metadata and Obsidian helpers. Existing root imports continue to work.
+
+Use `placeholder-resolver/sql` to render SQLite templates with the same quoting rules across hosts. A binding adds a named object to the expression context. Values from bindings and note properties are evaluated together in one pass.
+
+```typescript
+import { SimpleContextProvider } from 'placeholder-resolver/core';
+import { resolveSqlTemplate } from 'placeholder-resolver/sql';
+
+const note = new SimpleContextProvider({ city: 'Scranton' });
+const sql = await resolveSqlTemplate(
+  'SELECT {h.sqlLiteral(this.city)}, {h.sqlLiteral(parameter.station)}',
+  note,
+  { bindings: { parameter: { station: "O'Brien {this.city}" } } },
+);
+```
+
+This renders `SELECT 'Scranton', 'O''Brien {this.city}'`. Use `resolveSqlTemplateWithDetails` to also collect diagnostics.
+
 ## Basic Usage
 
 ```typescript
@@ -96,6 +116,8 @@ const resolver = new PlaceholderResolver(provider, {
 | `headings`      | Array of heading texts                |
 | `content`       | Full file content (async)             |
 
+`ObsidianContextProvider.builtInProperties` lists these names.
+
 Plus all frontmatter properties are available directly.
 
 ### Custom ContextProvider
@@ -105,14 +127,19 @@ Implement the `ContextProvider` interface:
 ```typescript
 interface ContextProvider {
   getEagerProperties(): Promise<Record<string, unknown>> | Record<string, unknown>;
-  getLazyProperties?(): Record<string, () => Promise<unknown> | unknown>;
+  getEagerPropertiesFor?(names: readonly string[]): Promise<Record<string, unknown>> | Record<string, unknown>;
+  getLazyProperties?(): Record<string, () => unknown>;
 }
 ```
 
-`getEagerProperties()` is the main source of truth for most placeholders. 
+For a template such as `{this.city}, {this.country}`, the resolver can call `getEagerPropertiesFor(["city", "country"])` once. Implement this optional method when selecting a few keys is cheaper than building the full context. Each requested key should behave as it does in the full context, including missing keys and getters. Expressions and helper calls use `getEagerProperties()`.
 Use the optional `getLazyProperties()` for values that are expensive to produce and should not be computed unless a template uses them. `ObsidianContextProvider` uses this to expose `{this.content}` to defer reading until it is needed.
 
+The resolver recognizes direct and quoted field reads in JavaScript expressions. A computed field name or passing the whole context to a helper can require all lazy fields. A synchronous render accepts loaders that return immediate values. If a loader returns a promise, the synchronous call throws and skips the remaining loaders.
+
 A missing property such as `{this.missing}` renders as an empty string. Inside expressions, missing properties resolve to `undefined`, so null checks work as written: use `{this.maybe ?? 'fallback'}`, `{this.obj?.field}`, or `{h.default(this.maybe, 'fallback')}`. 
+
+By default, a list renders each element as text and joins the elements with a comma and a space. Objects and nested lists use compact JSON, dates use ISO timestamps, and null or undefined elements render as empty text. For example, a list containing the object `{ city: "Boston" }` renders as `{"city":"Boston"}`. A custom `formatArray` receives the original elements. The `sortBy` and `groupBy` helpers also use the JSON text of object-valued keys.
 
 ## Configuration Options
 
@@ -131,6 +158,8 @@ const resolver = new PlaceholderResolver(provider, {
   helpersName: 'helpers',  // Use {helpers.upper(...)} instead of {h.upper(...)}
 });
 ```
+
+With `strict: true`, resolving throws a `PlaceholderError` instead of leaving a placeholder in place or rendering empty text. It throws when an expression fails, when a placeholder is not closed, and when a context property that an expression reads is missing or is not text, a number, a boolean, a date, or a non-empty list of those.
 
 ## Helper Functions
 
@@ -286,24 +315,17 @@ renderer.
 ## SQL Query Example
 
 ```typescript
-import { PlaceholderResolver, ObsidianContextProvider, obsidianHelpers, formatSqlSequence } from 'placeholder-resolver';
+import { ObsidianContextProvider, obsidianHelpers } from 'placeholder-resolver/obsidian';
+import { resolveSqlTemplate } from 'placeholder-resolver/sql';
 
 const provider = new ObsidianContextProvider(app, file);
-const resolver = new PlaceholderResolver(provider, {
-  escapeValue: (v) => v.replace(/'/g, "''"),  // SQL single-quote escaping
-  formatArray: formatSqlSequence,             // render arrays as SQL value lists ('a', 'b', 'c')
-  customHelpers: obsidianHelpers,
-  prefix: 'this',
-  helpersName: 'h'
-});
-
 const query = `
   SELECT * FROM notes
   WHERE folder = '{this.folder}'
-  AND tags IN ({h.sqlIn(this.tags)})
+  AND tags IN ({this.tags})
 `;
 
-const sql = await resolver.resolve(query);
+const sql = await resolveSqlTemplate(query, provider, { customHelpers: obsidianHelpers });
 ```
 
 ## API Reference
@@ -315,26 +337,36 @@ class PlaceholderResolver {
   constructor(contextProvider: ContextProvider, options?: ResolverOptions);
 
   // Resolve placeholders, returns result string
-  resolve(input: string): Promise<string>;
+  resolve(input: string, render?: TemplateRenderer): Promise<string>;
 
   // Resolve with unresolved-placeholder status
-  resolveWithDetails(input: string): Promise<ResolveResult>;
+  resolveWithDetails(input: string, render?: TemplateRenderer): Promise<ResolveResult>;
+
+  // Resolve synchronously when the requested provider values are immediately available
+  resolveSyncWithDetails(input: string, render?: TemplateRenderer): ResolveResult;
 
   // Check if string contains placeholders
   hasPlaceholders(input: string): boolean;
 }
 ```
 
+`hasPlaceholders(input, { prefix, helpersName })` is also exported as a function, for checking text without building a resolver.
+
+An optional renderer receives the literal text segments and one substitution between each pair. Each substitution exposes its evaluated `value` and its normally formatted `text`. A successful direct helper call also supplies `directHelper`, the helper's name. A failed expression retains its original placeholder in `text`. Renderers can use the surrounding text to apply output-specific quoting.
+
 ### ResolverOptions
 
 ```typescript
 interface ResolverOptions {
+  bindings?: Readonly<Record<string, Readonly<Record<string, unknown>>>>;
   escapeValue?: (value: string) => string;
   // Default: comma-joined values. For SQL (`'a', 'b'`) pass the exported `formatSqlSequence`.
   formatArray?: (values: readonly unknown[], escapeValue: (value: string) => string) => string;
+  formatDate?: (value: Date) => string;  // Default: ISO timestamp. Applies to a date value, not to dates inside a list
   prefix?: string;              // Default: "this"
   customHelpers?: Record<string, unknown>;
   helpersName?: string;         // Default: "h"
+  strict?: boolean;             // Default: false. Throw instead of leaving placeholders or rendering empty text
 }
 ```
 
@@ -348,10 +380,7 @@ interface ResolveResult {
   diagnostics: ResolveDiagnostic[];
 }
 
-interface ResolveDiagnostic {
-  kind: 'evaluation-error' | 'unresolved-placeholder';
-  placeholder: string;
-  expression?: string;
-  message?: string;
-}
+type ResolveDiagnostic =
+  | { kind: 'evaluation-error'; placeholder: string; expression: string; message: string }
+  | { kind: 'unresolved-placeholder'; placeholder: string; expression?: never; message?: never };
 ```
