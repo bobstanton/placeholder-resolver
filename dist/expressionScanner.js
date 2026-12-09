@@ -181,6 +181,6 @@ export function scanExpression(source, helpersName) {
             i = -1;
         }
     }
-    return { end: scan.end, tokens: scan.tokens, directHelper: directHelperName(scan.tokens, helpersName) };
+    return { end: scan.end, tokens: scan.tokens, directHelper: helpersName === undefined ? undefined : directHelperName(scan.tokens, helpersName) };
 }
 //# sourceMappingURL=expressionScanner.js.map

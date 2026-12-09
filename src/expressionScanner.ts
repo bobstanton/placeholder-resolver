@@ -147,7 +147,7 @@ function directHelperName(tokens: readonly Token[], helpersName: string): string
   return undefined;
 }
 
-export function scanExpression(source: string, helpersName: string): { end: number; tokens: Token[]; directHelper?: string } {
+export function scanExpression(source: string, helpersName?: string): { end: number; tokens: Token[]; directHelper?: string } {
   let lexicalSource = source;
   let scan = tokenizeExpression(source);
   let previous = -1;
@@ -170,5 +170,5 @@ export function scanExpression(source: string, helpersName: string): { end: numb
       i = -1;
     }
   }
-  return { end: scan.end, tokens: scan.tokens, directHelper: directHelperName(scan.tokens, helpersName) };
+  return { end: scan.end, tokens: scan.tokens, directHelper: helpersName === undefined ? undefined : directHelperName(scan.tokens, helpersName) };
 }

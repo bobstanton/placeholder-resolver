@@ -3,3 +3,4 @@ export { type ContextProvider, PlaceholderError, type ResolveDiagnostic, type Re
 export { SimpleContextProvider } from './SimpleContextProvider.js';
 export { CompositeContextProvider } from './CompositeContextProvider.js';
 export { type Helpers, createHelpers, dateShorthands, mergeHelpers, formatSqlSequence } from './helpers.js';
+export { type UserFunction, compileUserFunction } from './userFunction.js';

@@ -1,8 +1,14 @@
+import { scanExpression } from './expressionScanner.js';
 function identifierStart(code) {
     return code >= 65 && code <= 90 || code >= 97 && code <= 122 || code === 95 || code > 127;
 }
 function identifierPart(code) {
     return identifierStart(code) || code >= 48 && code <= 57 || code === 36;
+}
+const PLACEHOLDER_OPENER = /\{(?:[A-Za-z_$][\w$]*[.[]|\()/y;
+function opensPlaceholder(sql, index) {
+    PLACEHOLDER_OPENER.lastIndex = index;
+    return PLACEHOLDER_OPENER.test(sql);
 }
 const SQL_NUMBER = /(?:0[xX][0-9a-fA-F]+(?:_[0-9a-fA-F]+)*|(?:[0-9]+(?:_[0-9]+)*(?:\.[0-9]*(?:_[0-9]+)*)?|\.[0-9]+(?:_[0-9]+)*)(?:[eE][+-]?[0-9]+(?:_[0-9]+)*)?)/y;
 function consumeSqlQuotedToken(sql, start) {
@@ -50,6 +56,11 @@ export function lexSql(sql) {
         else if (char === '{' && sql[index + 1] === '{') {
             const end = sql.indexOf('}}', index + 2);
             index = end < 0 ? sql.length : end + 2;
+            kind = 'placeholder';
+        }
+        else if (char === '{' && opensPlaceholder(sql, index)) {
+            const end = scanExpression(sql.slice(index + 1)).end;
+            index = end < 0 ? sql.length : index + 1 + end;
             kind = 'placeholder';
         }
         else if (char === '?' || [':', '@', '$'].includes(char) && identifierPart(sql.charCodeAt(index + 1))) {

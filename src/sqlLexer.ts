@@ -1,3 +1,5 @@
+import { scanExpression } from './expressionScanner.js';
+
 export interface SqlLexToken {
   readonly kind: 'word' | 'identifier' | 'literal' | 'punctuation' | 'comment' | 'number' | 'parameter' | 'blob' | 'placeholder';
   readonly value: string;
@@ -11,6 +13,14 @@ function identifierStart(code: number): boolean {
 
 function identifierPart(code: number): boolean {
   return identifierStart(code) || code >= 48 && code <= 57 || code === 36;
+}
+
+const PLACEHOLDER_OPENER = /\{(?:[A-Za-z_$][\w$]*[.[]|\()/y;
+
+function opensPlaceholder(sql: string, index: number): boolean {
+  PLACEHOLDER_OPENER.lastIndex = index;
+
+  return PLACEHOLDER_OPENER.test(sql);
 }
 
 const SQL_NUMBER = /(?:0[xX][0-9a-fA-F]+(?:_[0-9a-fA-F]+)*|(?:[0-9]+(?:_[0-9]+)*(?:\.[0-9]*(?:_[0-9]+)*)?|\.[0-9]+(?:_[0-9]+)*)(?:[eE][+-]?[0-9]+(?:_[0-9]+)*)?)/y;
@@ -62,6 +72,11 @@ export function lexSql(sql: string): readonly SqlLexToken[] {
       const end = sql.indexOf('}}', index + 2);
 
       index = end < 0 ? sql.length : end + 2;
+      kind = 'placeholder';
+    } else if (char === '{' && opensPlaceholder(sql, index)) {
+      const end = scanExpression(sql.slice(index + 1)).end;
+
+      index = end < 0 ? sql.length : index + 1 + end;
       kind = 'placeholder';
     } else if (char === '?' || [':', '@', '$'].includes(char) && identifierPart(sql.charCodeAt(index + 1))) {
       index++;
