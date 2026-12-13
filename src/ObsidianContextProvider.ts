@@ -79,6 +79,7 @@ export class ObsidianContextProvider implements ContextProvider {
 
     this.ensureLoaded();
     const selected: Record<string, unknown> = {};
+
     for (const name of names) {
       if (name === 'title') {
         selected.title = this.file?.basename;
@@ -88,6 +89,7 @@ export class ObsidianContextProvider implements ContextProvider {
         });
       }
     }
+
     return selected;
   }
 

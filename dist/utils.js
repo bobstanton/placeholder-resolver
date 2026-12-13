@@ -1,16 +1,9 @@
 export function isThenable(value) {
-    return typeof value?.then === 'function';
+    return (typeof value === 'object' || typeof value === 'function') && value !== null && 'then' in value && typeof value.then === 'function';
 }
 export function memoize(compute) {
-    let computed = false;
-    let value;
-    return () => {
-        if (!computed) {
-            value = compute();
-            computed = true;
-        }
-        return value;
-    };
+    let cached;
+    return () => (cached ?? (cached = { value: compute() })).value;
 }
 export function mergeContexts(sources, names) {
     const result = {};

@@ -14,6 +14,7 @@ export class CompositeContextProvider implements ContextProvider {
     if (this.getEagerProperties !== CompositeContextProvider.prototype.getEagerProperties) {
       return this.getEagerProperties();
     }
+
     return this.collect(names);
   }
 
@@ -22,12 +23,16 @@ export class CompositeContextProvider implements ContextProvider {
       ? provider.getEagerPropertiesFor(names)
       : provider.getEagerProperties();
     const sources: Context[] = [];
+
     for (let i = 0; i < this.providers.length; i++) {
       const source = read(this.providers[i]);
+
       if (isThenable(source)) {
         const remaining = this.providers.slice(i + 1).map(async provider => await read(provider));
+
         return Promise.all([source, ...remaining]).then(values => mergeContexts(sources.concat(values), names));
       }
+
       sources.push(source);
     }
 

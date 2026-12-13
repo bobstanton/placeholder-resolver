@@ -88,6 +88,7 @@ function getSyntaxCache(options: SyntaxOptions): SyntaxCache {
     const roots = [prefix, ...names].map(escapeRegex).join('|');
     const openerRegex = new RegExp(String.raw`\{(?:(?:${roots})[.\[]|${escapeRegex(helpersName)}\.|\()`, 'g');
     const paramNames = prefix === 'this' ? [helpersName, ...names] : [prefix, helpersName, ...names];
+
     cache = {
       prefix, helpersName, bindingNames: names, paramNames, directOpener: `{${prefix}.`, openerRegex,
       templates: new Map(), previousTemplates: new Map(), templateChars: 0, expressions: new Map(),
@@ -104,6 +105,7 @@ function defaultFormatArray(values: readonly unknown[], escapeValue: (value: str
 
 function rejectAsyncContext(pending: PromiseLike<unknown>): never {
   void Promise.resolve(pending).catch(() => {});
+
   throw new PlaceholderError('This template reads values that load asynchronously. Use resolveWithDetails.');
 }
 
@@ -129,14 +131,17 @@ function parseTemplate(input: string, cache: SyntaxCache): ParsedTemplate | null
 
   if (input.length > LONG_TEMPLATE_LENGTH) {
     const brace = input.indexOf('{');
+
     if (brace === -1) return null;
     if (input.length - brace <= SHORT_TEMPLATE_TAIL) return findExpressions(input, cache, brace);
   }
 
   const cached = cache.templates.get(input);
+
   if (cached) return cached;
 
   const parsed = cache.previousTemplates.get(input) ?? findExpressions(input, cache);
+
   if (!parsed) return null;
 
   if (cache.templates.size >= PARSED_TEMPLATE_GENERATION_SIZE
@@ -154,8 +159,10 @@ function parseTemplate(input: string, cache: SyntaxCache): ParsedTemplate | null
 
 function findExpressions(input: string, cache: SyntaxCache, offset = 0): ParsedTemplate | null {
   const opener = cache.openerRegex;
+
   opener.lastIndex = offset;
   let opening = opener.exec(input);
+
   if (!opening) return null;
 
   const matches: ExpressionMatch[] = [];
@@ -163,26 +170,32 @@ function findExpressions(input: string, cache: SyntaxCache, offset = 0): ParsedT
   const references = new Map<string, Set<string> | null>([[cache.prefix, direct]]);
   let allDirect = true;
   let unterminated: string | null = null;
+
   while (opening) {
     const start = opening.index;
     const propertyStart = opener.lastIndex;
+
     directField.lastIndex = propertyStart;
 
     if (opening[0] === cache.directOpener && directField.test(input)) {
       const end = directField.lastIndex;
       const property = input.slice(propertyStart, end - 1);
+
       direct.add(property);
       matches.push({ start, end, property, expression: input.slice(start + 1, end - 1) });
       opener.lastIndex = end;
     } else {
       allDirect = false;
       const scanned = scanExpression(input.slice(start + 1), cache.helpersName);
+
       if (scanned.end < 0) {
         unterminated = input.slice(start);
         break;
       }
+
       const end = start + 1 + scanned.end;
       const match: ExpressionMatch = { start, end, expression: input.slice(start + 1, end - 1), directHelper: scanned.directHelper };
+
       try {
         match.func = compile(match.expression, cache);
         recordReferences(scanned.tokens, references);
@@ -190,11 +203,14 @@ function findExpressions(input: string, cache: SyntaxCache, offset = 0): ParsedT
         if (!(error instanceof SyntaxError)) throw error;
         // Evaluation reports the syntax error through the normal diagnostic path.
       }
+
       matches.push(match);
       opener.lastIndex = end;
     }
+
     opening = opener.exec(input);
   }
+
   return { matches, unterminated, references, directProperties: allDirect ? [...direct] : null };
 }
 
@@ -226,6 +242,7 @@ export function hasPlaceholders(input: string, options: SyntaxOptions = {}): boo
 
 export function referencedProperties(input: string, root: string, options: SyntaxOptions = {}): ReadonlySet<string> | null {
   const fields = parseTemplate(input, getSyntaxCache(options))?.references.get(root);
+
   return fields === null ? null : new Set(fields);
 }
 
@@ -248,6 +265,7 @@ export class PlaceholderResolver {
 
     this.cache = getSyntaxCache(options);
     const bindings = options.bindings ?? {};
+
     this.bindingValues = this.cache.bindingNames.map(name => this.strict ? strictContext(bindings[name]) : bindings[name]);
   }
 
@@ -276,6 +294,7 @@ export class PlaceholderResolver {
   resolveSyncWithDetails(input: string, render?: TemplateRenderer): ResolveResult {
     const details = this.beginDetails(input);
     const context = details.parsed && details.parsed.matches.length > 0 ? this.loadContext(details.parsed, true) : undefined;
+
     return this.finishDetails(input, details, context, render);
   }
 
@@ -335,6 +354,7 @@ export class PlaceholderResolver {
       let text: string;
       let value: unknown;
       let directHelper: string | undefined;
+
       try {
         value = this.evaluate(context, match);
         text = this.formatValue(value);
@@ -369,8 +389,10 @@ export class PlaceholderResolver {
 
     if (parts && render) {
       parts.strings.push(input.slice(cursor));
+
       return render(parts.strings, parts.substitutions);
     }
+
     if (cursor < input.length) {
       result += input.slice(cursor);
     }
@@ -389,32 +411,42 @@ export class PlaceholderResolver {
 
     if (isThenable(eager)) {
       if (sync) rejectAsyncContext(eager);
+
       return Promise.resolve(eager).then(context => this.loadLazyContext(context, parsed, false));
     }
+
     return provider.getLazyProperties ? this.loadLazyContext(eager, parsed, sync) : eager;
   }
 
   private loadLazyContext(context: Record<string, unknown>, parsed: ParsedTemplate, sync: boolean) {
     const lazy = this.contextProvider.getLazyProperties?.();
+
     if (!lazy) return context;
     const fields = parsed.references.get(this.cache.prefix);
     const keys = Object.keys(lazy).filter(key => fields === null || fields?.has(key));
+
     if (!keys.length) return context;
 
     const values: [string, unknown][] = [];
+
     for (let index = 0; index < keys.length; index++) {
       const key = keys[index];
       const value = lazy[key]();
+
       if (isThenable(value)) {
         if (sync) rejectAsyncContext(value);
         const remaining = keys.slice(index + 1).map(async name => await lazy[name]());
+
         return Promise.all([value, ...remaining]).then(resolved => {
           resolved.forEach((item, i) => values.push([keys[index + i], item]));
+
           return overlayContext(context, values, parsed.directProperties);
         });
       }
+
       values.push([key, value]);
     }
+
     return overlayContext(context, values, parsed.directProperties);
   }
 
@@ -424,6 +456,7 @@ export class PlaceholderResolver {
     }
 
     const func = match.func ?? (match.func = compile(match.expression, this.cache));
+
     return this.cache.prefix === 'this'
       ? func.call(context, this.helpers, ...this.bindingValues)
       : func.call(undefined, context, this.helpers, ...this.bindingValues);

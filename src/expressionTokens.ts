@@ -13,10 +13,13 @@ const lineBreak = /[\r\n\u2028\u2029]/;
 
 function literalEnd(source: string, start: number, delimiter: string): number {
   let inClass = false;
+
   for (let i = start + 1; i < source.length; i++) {
     const ch = source[i];
+
     if (delimiter !== '`' && /[\n\r]/.test(ch)) return -1;
     if (delimiter === '/' && lineBreak.test(ch)) return -1;
+
     if (ch === '\\') {
       i++;
       if (delimiter === '/' && lineBreak.test(source[i])) return -1;
@@ -31,6 +34,7 @@ function literalEnd(source: string, start: number, delimiter: string): number {
       return i + 1;
     }
   }
+
   return -1;
 }
 
@@ -53,10 +57,12 @@ export function* expressionTokens(source: string): Generator<Token> {
 
   while (end < source.length) {
     trivia.lastIndex = end;
+
     if (trivia.test(source)) {
       end = trivia.lastIndex;
       continue;
     }
+
     const start = end;
     const ch = source[start];
     const frame = templates.length - 1;
@@ -64,6 +70,7 @@ export function* expressionTokens(source: string): Generator<Token> {
     let type: Kind;
     let closed: boolean | undefined;
     let control = false;
+
     identifier.lastIndex = number.lastIndex = operator.lastIndex = start;
 
     if (ch === '`' || resumesTemplate) {
@@ -71,6 +78,7 @@ export function* expressionTokens(source: string): Generator<Token> {
       closed = end >= 0;
       if (!closed) end = source.length;
       const interpolates = closed && source[end - 1] === '{';
+
       if (interpolates && !resumesTemplate) templates.push(0);
       if (!interpolates && resumesTemplate) templates.pop();
       if (resumesTemplate) type = interpolates ? 'TemplateMiddle' : 'TemplateTail';
@@ -81,17 +89,20 @@ export function* expressionTokens(source: string): Generator<Token> {
       closed = end >= 0;
       if (!closed) end = source.length;
       type = ch === '/' ? 'RegularExpressionLiteral' : 'StringLiteral';
+
       if (ch === '/' && closed) {
         regexFlags.lastIndex = end;
         regexFlags.test(source);
         end = regexFlags.lastIndex;
       }
+
       expectOperand = false;
     } else if (identifier.test(source)) {
       end = identifier.lastIndex;
       type = ch === '#' ? 'PrivateIdentifier' : 'IdentifierName';
       const word = source.slice(start, end);
       const standalone = previous !== '.' && previous !== '?.';
+
       control = standalone && controlKeyword.test(word);
       expectOperand = standalone && operandKeyword.test(word);
     } else if (number.test(source)) {
@@ -103,9 +114,11 @@ export function* expressionTokens(source: string): Generator<Token> {
       end = operator.lastIndex;
       type = 'Punctuator';
       const op = source.slice(start, end);
+
       if (op === '(') controlParens.push(previousWasControl);
       if (frame >= 0 && op === '{') templates[frame]++;
       if (frame >= 0 && op === '}') templates[frame]--;
+
       if (op === ')') expectOperand = controlParens.pop() === true;
       else if (op === '++' || op === '--') {
         expectOperand ||= lineBreak.test(source.slice(lastTokenEnd, start));
@@ -113,6 +126,7 @@ export function* expressionTokens(source: string): Generator<Token> {
         expectOperand = op !== ']' && op !== '.' && op !== '?.';
       }
     }
+
     previous = source.slice(start, end);
     previousWasControl = control;
     lastTokenEnd = end;

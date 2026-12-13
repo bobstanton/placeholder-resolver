@@ -21,6 +21,7 @@ export function textOrEmpty(value: unknown): string {
     case 'object':
       if (value === null) return '';
       if (value instanceof Date) return value.toJSON() ?? '';
+
       return JSON.stringify(value) ?? '';
     case 'function': return value.toString();
     default: return '';
@@ -109,10 +110,16 @@ function numberFormat(decimals: number): Intl.NumberFormat {
   return format;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 function requireRecord(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : {};
+  return isRecord(value) ? value : {};
+}
+
+function fieldOf(item: unknown, key: PropertyKey): unknown {
+  return typeof item === 'object' && item !== null ? Reflect.get(item, key) : undefined;
 }
 
 export function dateShorthands(date: Date | undefined): Record<'yyyymmdd' | 'yyyy' | 'mm' | 'dd', string> {
@@ -390,8 +397,8 @@ export function createHelpers(): Helpers {
     sortBy: (array, key, direction = 'asc') => {
       const collator = numericCollator ??= new Intl.Collator(undefined, { numeric: true });
       const sorted = [...array].sort((a, b) => {
-        const aVal = (a as Record<string, unknown>)[key as string];
-        const bVal = (b as Record<string, unknown>)[key as string];
+        const aVal = fieldOf(a, key);
+        const bVal = fieldOf(b, key);
 
         if (aVal == null && bVal == null) return 0;
         if (aVal == null) return 1;
@@ -405,12 +412,15 @@ export function createHelpers(): Helpers {
 
     groupBy: (array, key) => {
       const groups = new Map<string, typeof array>();
+
       for (const item of array) {
-        const groupKey = textOrEmpty((item as Record<string, unknown>)[key as string] ?? 'undefined');
+        const groupKey = textOrEmpty(fieldOf(item, key) ?? 'undefined');
         const group = groups.get(groupKey);
+
         if (group) group.push(item);
         else groups.set(groupKey, [item]);
       }
+
       return Object.fromEntries(groups);
     },
 
@@ -441,21 +451,22 @@ export function createHelpers(): Helpers {
     },
 
     pick: (obj, ...keys) => {
-      const source = requireRecord(obj);
-      const result: Record<string, unknown> = {};
+      const result: Partial<typeof obj> = {};
+
+      if (!isRecord(obj)) return result;
 
       for (const key of keys) {
-        if (key in source) {
-          result[key as string] = source[key as string];
+        if (key in obj) {
+          result[key] = obj[key];
         }
       }
 
-      return result as Partial<typeof obj>;
+      return result;
     },
 
     omit: (obj, ...keys) => {
       const source = requireRecord(obj);
-      const keySet = new Set(keys as string[]);
+      const keySet = new Set<PropertyKey>(keys);
       const result: Partial<typeof obj> = {};
 
       for (const [key, value] of Object.entries(source)) {
@@ -544,6 +555,7 @@ type MergedHelpers<T> = Readonly<Omit<Helpers, keyof T> & T>;
 export function mergeHelpers(customHelpers?: undefined): Readonly<Helpers>;
 export function mergeHelpers<T extends Record<string, unknown>>(customHelpers: T): MergedHelpers<T>;
 export function mergeHelpers<T extends Record<string, unknown>>(customHelpers: T | undefined): MergedHelpers<T> | Readonly<Helpers>;
+
 export function mergeHelpers(customHelpers?: Record<string, unknown>): Readonly<object> {
   if (!defaultHelpers) {
     defaultHelpers = Object.freeze(createHelpers());

@@ -90,10 +90,14 @@ function numberFormat(decimals) {
     }
     return format;
 }
+function isRecord(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
 function requireRecord(value) {
-    return value !== null && typeof value === 'object' && !Array.isArray(value)
-        ? value
-        : {};
+    return isRecord(value) ? value : {};
+}
+function fieldOf(item, key) {
+    return typeof item === 'object' && item !== null ? Reflect.get(item, key) : undefined;
 }
 export function dateShorthands(date) {
     if (!date || isNaN(date.getTime()))
@@ -257,8 +261,8 @@ export function createHelpers() {
         sortBy: (array, key, direction = 'asc') => {
             const collator = numericCollator ?? (numericCollator = new Intl.Collator(undefined, { numeric: true }));
             const sorted = [...array].sort((a, b) => {
-                const aVal = a[key];
-                const bVal = b[key];
+                const aVal = fieldOf(a, key);
+                const bVal = fieldOf(b, key);
                 if (aVal == null && bVal == null)
                     return 0;
                 if (aVal == null)
@@ -272,7 +276,7 @@ export function createHelpers() {
         groupBy: (array, key) => {
             const groups = new Map();
             for (const item of array) {
-                const groupKey = textOrEmpty(item[key] ?? 'undefined');
+                const groupKey = textOrEmpty(fieldOf(item, key) ?? 'undefined');
                 const group = groups.get(groupKey);
                 if (group)
                     group.push(item);
@@ -301,11 +305,12 @@ export function createHelpers() {
             return Object.entries(requireRecord(obj));
         },
         pick: (obj, ...keys) => {
-            const source = requireRecord(obj);
             const result = {};
+            if (!isRecord(obj))
+                return result;
             for (const key of keys) {
-                if (key in source) {
-                    result[key] = source[key];
+                if (key in obj) {
+                    result[key] = obj[key];
                 }
             }
             return result;
